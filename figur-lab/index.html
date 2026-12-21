@@ -326,15 +326,22 @@ function rebuild() {
   }
 }
 
-function copySvg(c) {
+// The route as one SVG polyline, in drawing order (the format the game reads from src/figures/)
+function svgText(c) {
+  if (!c.steps.length) return null;
   const P = c.P;
-  if (!c.steps.length) { toast('Figuren er forenklet bort'); return; }
   const ids = [c.steps[0].a, ...c.steps.map((s) => s.b)];
   const pts = ids.map((i) => P[i].map((v) => Math.round(v)).join(' ')).join(' ');
-  const svg = `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ${c.fig.title}: one continuous line, ${ids.length} eggs -->\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${c.fig.w} ${c.fig.h}">\n  <polyline fill="none" stroke="#000" stroke-width="4" points="${pts}"/>\n</svg>\n`;
+  return `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ${c.fig.title}: one continuous line, ${ids.length} eggs -->\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${c.fig.w} ${c.fig.h}">\n  <polyline fill="none" stroke="#000" stroke-width="4" points="${pts}"/>\n</svg>\n`;
+}
+function copySvg(c) {
+  const svg = svgText(c);
+  if (!svg) { toast('Figuren er forenklet bort'); return; }
   const ok = () => toast(`SVG for ${c.fig.title} er kopiert`);
   navigator.clipboard?.writeText(svg).then(ok, () => toast('Kopiering ble stoppet av nettleseren'));
 }
+// For export scripts: every figure's SVG with the current settings
+window.__lab = { all: () => cards.map((c) => ({ id: c.fig.id, svg: svgText(c) })) };
 let toastT;
 function toast(msg) { const t = $('toast'); t.textContent = msg; t.classList.add('show'); clearTimeout(toastT); toastT = setTimeout(() => t.classList.remove('show'), 1800); }
 

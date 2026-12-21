@@ -1,5 +1,0 @@
-<?xml version="1.0" encoding="UTF-8"?>
-<!-- Placeholder: a house drawn in one line, with the X through it (you pass some corners twice) -->
-<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 900 1600">
-  <polyline fill="none" stroke="#000" stroke-width="4" points="200 1150 200 760 450 450 700 760 200 760 700 1150 700 760 200 1150 700 1150"/>
-</svg>

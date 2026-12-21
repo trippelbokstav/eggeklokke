@@ -53,7 +53,16 @@ Debug in the console: `__egg.skip(300)` jumps 300 seconds ahead while the timer 
 - **The path direction is the order**: the first anchor is egg 1. A closed path also gets the line back to the start.
 - **Several paths** = lift the pen between them (taken in layer/document order).
 - No transforms on groups (Object → Transform → Reset, or just draw on the artboard). Any artboard size: the figure is scaled to fit the screen.
-- Check before playing: `npm run check-figures` lists points and lines, and warns if two points sit too close.
+- Check before playing: `npm run check-figures` lists points and lines and notes points that sit close.
+- Points closer together than the big egg can tell apart (`figGap` times the pickup reach) are no eggs of their own: the line is drawn through them on the way to the next egg.
+
+### Figures made with Nano Banana and the figure lab
+
+The figures in `src/figures/` now come from the figure lab (`figur-lab/`, a page of its own):
+Nano Banana draws an egg motif in a one-line style (`figur-forslag/`), `scripts/trace-lines.py` traces it
+into points and lines, and the lab routes it as one continuous line with jumps across that stay inside the
+figure's silhouette (shading by hatching where a figure has shade zones). Each figure was exported with:
+bit length 12, jumps 60, simplify 18, shade gap 34, 3 hatch directions.
 
 ## Commands
 

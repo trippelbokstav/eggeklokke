@@ -111,6 +111,7 @@ export const DEFAULT_PARAMS = {
   figLineColor: '#E0680A', // the figure being drawn
   figLineOpacity: 0.3,
   figLineWidth: 0.03,     // scene units (the big egg is about 2.2 wide)
+  figGap: 1.6,            // points closer than this (times the pickup reach) are drawn through, not eggs
   figGrowSec: 0.25,       // how fast a new line draws itself out
   figDoneColor: '#E0680A', // a finished figure flashes up in this color ...
   figDoneOpacity: 1,

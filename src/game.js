@@ -132,6 +132,13 @@ export function createGame(world, P, hooks) {
     while (plan.length < 3) {
       if (!useFigures()) { plan.push(...pattern(plan.length ? plan[plan.length - 1] : from)); continue; }
       if (queueIdx >= queueFig.nodes.length) { queueFig = nextFigure(queueFig.name); queueIdx = 0; }
+      // Points closer than the big egg can tell apart are no eggs of their own: the line is drawn
+      // through them on the way to the next egg (the last point of a figure is always an egg)
+      const last = plan.length && plan[plan.length - 1].fig === queueFig ? plan[plan.length - 1] : null;
+      if (last && queueIdx > 0) {
+        const gap = P.figGap * P.pickup * P.eggWidth * world.eggScale() / 2;
+        while (queueIdx < queueFig.nodes.length - 1 && dist(nodePos(queueFig, queueIdx), last) < gap) queueIdx++;
+      }
       plan.push({ ...nodePos(queueFig, queueIdx), fig: queueFig, i: queueIdx });
       queueIdx++;
     }
@@ -155,14 +162,18 @@ export function createGame(world, P, hooks) {
   function connect(node) {
     const fig = node.fig;
     if (!prog || prog.name !== fig.name) prog = { name: fig.name, next: 0, drawn: [], closes: [], prev: prog ? prog.name : null };
-    if (fig.nodes[node.i].line) {
-      world.game.figLine(nodePos(fig, node.i - 1), nodePos(fig, node.i));
-      prog.drawn.push(node.i);
-    }
-    for (const c of fig.closes) {
-      if (c.from !== node.i) continue;
-      world.game.figLine(nodePos(fig, c.from), nodePos(fig, c.to));
-      prog.closes.push(c.from);
+    // Every point from the last egg up to this one (the close points in between were no eggs)
+    const from = Math.min(prog.next, node.i);
+    for (let j = from; j <= node.i; j++) {
+      if (fig.nodes[j].line) {
+        world.game.figLine(nodePos(fig, j - 1), nodePos(fig, j));
+        prog.drawn.push(j);
+      }
+      for (const c of fig.closes) {
+        if (c.from !== j) continue;
+        world.game.figLine(nodePos(fig, c.from), nodePos(fig, c.to));
+        prog.closes.push(c.from);
+      }
     }
     prog.next = node.i + 1;
     if (prog.next >= fig.nodes.length) {
@@ -200,6 +211,8 @@ export function createGame(world, P, hooks) {
   }
 
   return {
+    // For debugging (window.__egg.game.peek()): the egg to take now, and how far the figure is
+    peek() { return { target, prog, queue: queueFig && queueFig.name }; },
     start() {
       active = true;
       paused = false;
