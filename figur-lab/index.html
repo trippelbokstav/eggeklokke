@@ -46,24 +46,24 @@ body.ref .stage img{opacity:.28}
 <body class="ref">
 <header>
   <h1>Strekfigurer</h1>
-  <p>Én sammenhengende strek per figur, tegnet strek for strek slik egget ville rullet den. Oransje streker er hopp på tvers. Figurene er sporet fra Nano Banana-illustrasjonene, som ligger svakt under.</p>
+  <p>Én sammenhengende strek per figur, tegnet strek for strek slik egget ville rullet den. Hoppene på tvers er en del av streken. Figurene er sporet fra Nano Banana-illustrasjonene, som ligger svakt under.</p>
 </header>
 <div class="bar">
   <label>Fart <b id="vSpeed"></b><input type="range" id="speed" min="1" max="10" step="1" value="5"></label>
   <label>Bitlengde <b id="vSplit"></b><input type="range" id="split" min="1" max="12" step="1" value="4"></label>
   <label>Hopp <b id="vSpread"></b><input type="range" id="spread" min="0" max="100" step="5" value="85"></label>
-  <button type="button" id="fade" class="on" aria-pressed="true">Hopp toner ut</button>
+  <button type="button" id="fade" aria-pressed="false">Hopp toner ut</button>
   <button type="button" id="ref" class="on" aria-pressed="true">Forbilde</button>
   <button type="button" id="reroll">Ny rute</button>
 </div>
-<div class="legend"><span><i style="background:var(--ink)"></i>figur</span><span><i style="background:var(--yolk)"></i>hopp på tvers</span><span><i style="background:var(--yolk);height:10px;width:10px;border-radius:50%"></i>neste egg</span><span><i style="background:var(--next2);height:10px;width:10px;border-radius:50%"></i>etter det</span></div>
+<div class="legend"><span><i style="background:var(--ink)"></i>figur</span><span><i style="background:var(--yolk);height:10px;width:10px;border-radius:50%"></i>neste egg</span><span><i style="background:var(--next2);height:10px;width:10px;border-radius:50%"></i>etter det</span></div>
 <main id="grid"></main>
 <div class="toast" id="toast" role="status"></div>
 <script src="data.js"></script>
 <script>
 {
 const $ = (id) => document.getElementById(id);
-const S = { speed: 5, split: 4, spread: 85, fade: true, ref: true, seed: 1 };
+const S = { speed: 5, split: 4, spread: 85, fade: false, ref: true, seed: 1 };
 const hot = window.claude?.hot;
 
 // ---------- Seeded random ----------
@@ -200,18 +200,27 @@ function draw(c, now) {
   const swell = done ? 1 + 0.6 * Math.exp(-after * 4) * Math.min(1, after * 12) : 1;
   const lw = 2.6 * dpr / s; // 2.6 css px
   g.lineCap = 'round'; g.lineJoin = 'round';
+  // One continuous path: each drawn step continues from the last point (the jumps too)
   let cur = -1;
+  const main = new Path2D(), jumps = new Path2D();
+  const split = S.fade && done; // only while the jumps fade out do they leave the main line
+  let last = -1;
   c.steps.forEach((st, i) => {
     const [a, b] = c.times[i];
     if (t < a) return;
     const k = done ? 1 : ease(Math.min(1, (t - a) / (b - a)));
     if (t < b) cur = i;
     const A = P[st.a], B = P[st.b];
-    g.beginPath(); g.moveTo(A[0], A[1]); g.lineTo(A[0] + (B[0] - A[0]) * k, A[1] + (B[1] - A[1]) * k);
-    if (st.jump) { g.strokeStyle = yolk; g.globalAlpha = 0.85 * jumpA; g.lineWidth = lw * 0.55; }
-    else { g.strokeStyle = ink; g.globalAlpha = 1; g.lineWidth = lw * swell; }
-    if (g.globalAlpha > 0.01) g.stroke();
+    const end = [A[0] + (B[0] - A[0]) * k, A[1] + (B[1] - A[1]) * k];
+    const path = split && st.jump ? jumps : main;
+    if (path === jumps) { jumps.moveTo(A[0], A[1]); jumps.lineTo(end[0], end[1]); last = -1; return; }
+    if (last !== st.a) main.moveTo(A[0], A[1]);
+    main.lineTo(end[0], end[1]);
+    last = k === 1 ? st.b : -1;
   });
+  g.strokeStyle = ink; g.lineWidth = lw * swell;
+  g.stroke(main);
+  if (split && jumpA > 0.01) { g.globalAlpha = jumpA; g.stroke(jumps); }
   g.globalAlpha = 1;
   if (!done) {
     // Where the egg is now, and the next two eggs (like the game: yellow next, light blue after)
