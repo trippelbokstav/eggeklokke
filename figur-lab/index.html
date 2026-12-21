@@ -52,8 +52,10 @@ body.ref .stage img{opacity:.28}
   <label>Fart <b id="vSpeed"></b><input type="range" id="speed" min="1" max="10" step="1" value="5"></label>
   <label>Bitlengde <b id="vSplit"></b><input type="range" id="split" min="1" max="12" step="1" value="4"></label>
   <label>Hopp <b id="vSpread"></b><input type="range" id="spread" min="0" max="100" step="5" value="100"></label>
+  <label>Forenkle <b id="vSimp"></b><input type="range" id="simp" min="0" max="60" step="2" value="40"></label>
   <label>Skygge <b id="vGap"></b><input type="range" id="gap" min="14" max="70" step="2" value="44"></label>
   <label>Kryss <b id="vPasses"></b><input type="range" id="passes" min="1" max="3" step="1" value="2"></label>
+  <button type="button" id="inside" class="on" aria-pressed="true">Hopp inni silhuetten</button>
   <button type="button" id="fade" aria-pressed="false">Hopp toner ut</button>
   <button type="button" id="ref" class="on" aria-pressed="true">Forbilde</button>
   <button type="button" id="reroll">Ny rute</button>
@@ -65,7 +67,7 @@ body.ref .stage img{opacity:.28}
 <script>
 {
 const $ = (id) => document.getElementById(id);
-const S = { speed: 5, split: 4, spread: 100, gap: 44, passes: 2, fade: false, ref: true, seed: 1 };
+const S = { speed: 5, split: 4, spread: 100, simp: 40, inside: true, gap: 44, passes: 2, fade: false, ref: true, seed: 1 };
 const hot = window.claude?.hot;
 
 // ---------- Seeded random ----------
@@ -106,8 +108,117 @@ function hatch(poly, deg, gap) {
 }
 const HATCH_ANGLES = [35, -35, 90];
 
-function route(fig, o) {
+// Silhouette: the figure drawn thick on a small grid, with every enclosed hole filled.
+// A long jump across must stay inside it, so the shape reads while it is being drawn.
+const SIL = 4; // grid cell, in image pixels
+const silCache = new Map();
+function silhouette(fig) {
+  if (silCache.has(fig.id)) return silCache.get(fig.id);
+  const w = Math.ceil(fig.w / SIL), h = Math.ceil(fig.h / SIL);
+  const cv = document.createElement('canvas');
+  cv.width = w; cv.height = h;
+  const g = cv.getContext('2d');
+  g.lineWidth = 26 / SIL; g.lineCap = 'round'; g.lineJoin = 'round';
+  g.beginPath();
+  for (const [a, b] of fig.edges) { g.moveTo(fig.nodes[a][0] / SIL, fig.nodes[a][1] / SIL); g.lineTo(fig.nodes[b][0] / SIL, fig.nodes[b][1] / SIL); }
+  g.stroke();
+  const px = g.getImageData(0, 0, w, h).data;
+  const ink = new Uint8Array(w * h);
+  for (let i = 0; i < w * h; i++) ink[i] = px[i * 4 + 3] > 40 ? 1 : 0;
+  // Flood the outside from the border; whatever it can't reach is inside
+  const out = new Uint8Array(w * h);
+  const st = [];
+  for (let x = 0; x < w; x++) st.push(x, (h - 1) * w + x);
+  for (let y = 0; y < h; y++) st.push(y * w, y * w + w - 1);
+  while (st.length) {
+    const i = st.pop();
+    if (out[i] || ink[i]) continue;
+    out[i] = 1;
+    const x = i % w;
+    if (x > 0) st.push(i - 1);
+    if (x < w - 1) st.push(i + 1);
+    if (i >= w) st.push(i - w);
+    if (i < w * (h - 1)) st.push(i + w);
+  }
+  const m = { w, h, inside: (x, y) => { const cx = Math.floor(x / SIL), cy = Math.floor(y / SIL); return cx >= 0 && cy >= 0 && cx < w && cy < h && !out[cy * w + cx]; } };
+  silCache.set(fig.id, m);
+  return m;
+}
+const segInside = (m, A, B) => {
+  const n = Math.max(2, Math.ceil(Math.hypot(B[0] - A[0], B[1] - A[1]) / SIL));
+  let ok = 0;
+  for (let i = 0; i <= n; i++) if (m.inside(A[0] + (B[0] - A[0]) * i / n, A[1] + (B[1] - A[1]) * i / n)) ok++;
+  return ok / (n + 1) >= 0.97;
+};
+
+// Simplify a figure: corners closer than `t` become one, and a corner that only bends a line
+// a little (less than t/2 off the straight line) is dropped. Fewer corners = fewer eggs.
+const simpCache = new Map();
+function simplify(fig, t) {
+  const key = fig.id + ':' + t;
+  if (simpCache.has(key)) return simpCache.get(key);
+  let nodes = fig.nodes.map((p) => p.slice());
+  let edges = fig.edges.map((e) => e.slice());
+  if (t > 0) {
+    // 1) Merge close corners (union-find, in order of the shortest edges first)
+    const par = nodes.map((_, i) => i);
+    const find = (x) => { while (par[x] !== x) x = par[x] = par[par[x]]; return x; };
+    const d = (a, b) => Math.hypot(nodes[a][0] - nodes[b][0], nodes[a][1] - nodes[b][1]);
+    const pairs = [];
+    for (let i = 0; i < nodes.length; i++) for (let j = i + 1; j < nodes.length; j++) if (d(i, j) < t) pairs.push([d(i, j), i, j]);
+    pairs.sort((x, y) => x[0] - y[0]);
+    for (const [, i, j] of pairs) par[find(i)] = find(j);
+    const groups = new Map();
+    nodes.forEach((p, i) => { const r = find(i); if (!groups.has(r)) groups.set(r, []); groups.get(r).push(p); });
+    const newId = new Map();
+    const merged = [];
+    for (const [r, ps] of groups) { newId.set(r, merged.length); merged.push([ps.reduce((a, p) => a + p[0], 0) / ps.length, ps.reduce((a, p) => a + p[1], 0) / ps.length]); }
+    const seen = new Set();
+    edges = edges.map(([a, b]) => [newId.get(find(a)), newId.get(find(b))]).filter(([a, b]) => {
+      if (a === b) return false;
+      const k = a < b ? a + ',' + b : b + ',' + a;
+      if (seen.has(k)) return false;
+      seen.add(k); return true;
+    });
+    nodes = merged;
+    // 2) Straighten: drop corners with two lines that are nearly one straight line
+    for (let changed = true; changed;) {
+      changed = false;
+      const adj = nodes.map(() => []);
+      edges.forEach((e, k) => { adj[e[0]].push(k); adj[e[1]].push(k); });
+      const has = new Set(edges.map(([a, b]) => a < b ? a + ',' + b : b + ',' + a));
+      for (let v = 0; v < nodes.length; v++) {
+        if (adj[v].length !== 2) continue;
+        const [k1, k2] = adj[v];
+        const a = edges[k1][0] === v ? edges[k1][1] : edges[k1][0];
+        const b = edges[k2][0] === v ? edges[k2][1] : edges[k2][0];
+        if (a === b || has.has(a < b ? a + ',' + b : b + ',' + a)) continue;
+        const A = nodes[a], B = nodes[b], V = nodes[v];
+        const L = Math.hypot(B[0] - A[0], B[1] - A[1]) || 1;
+        const off = Math.abs((B[0] - A[0]) * (V[1] - A[1]) - (B[1] - A[1]) * (V[0] - A[0])) / L;
+        if (off < t / 2) {
+          edges[k1] = [a, b]; edges[k2] = null;
+          edges = edges.filter(Boolean);
+          changed = true;
+          break;
+        }
+      }
+    }
+    // Drop corners no line uses any more
+    const used = [...new Set(edges.flat())].sort((x, y) => x - y);
+    const re = new Map(used.map((v, i) => [v, i]));
+    nodes = used.map((v) => nodes[v]);
+    edges = edges.map(([a, b]) => [re.get(a), re.get(b)]);
+  }
+  const g = { ...fig, nodes, edges };
+  simpCache.set(key, g);
+  return g;
+}
+
+function route(fig0, o) {
   const { split, spread, seed } = o;
+  const fig = simplify(fig0, o.simp);
+  const sil = o.inside ? silhouette(fig0) : null;
   const R = rng(seed * 7919 + fig.id.length);
   const P = fig.nodes.slice(), n = fig.nodes.length;
   const adj = Array.from({ length: n }, () => []);
@@ -157,12 +268,18 @@ function route(fig, o) {
     seq.push(...p);
     pieces.splice(i, 1);
   };
+  if (!pieces.length) return { steps: [], P };
   take(bi, flip);
   while (pieces.length) {
     const end = seq[seq.length - 1];
     const c = [];
     pieces.forEach((p, i) => { c.push([dist(end, p[0]), i, false]); c.push([dist(end, p[p.length - 1]), i, true]); });
     c.sort((x, y) => x[0] - y[0]);
+    // Only jumps that stay inside the silhouette; if none can, take the nearest piece (shortest jump)
+    const startOf = ([, i, f]) => P[f ? pieces[i][pieces[i].length - 1] : pieces[i][0]];
+    const okc = sil ? c.filter((x) => segInside(sil, P[end], startOf(x))) : c;
+    if (!okc.length) { take(c[0][1], c[0][2]); continue; }
+    c.length = 0; c.push(...okc);
     const want = (spread / 100) * (c.length - 1);
     const j = Math.max(0, Math.min(c.length - 1, Math.round(want + (R() - 0.5) * Math.max(2, c.length * 0.15))));
     take(c[j][1], c[j][2]);
@@ -211,6 +328,7 @@ function rebuild() {
 
 function copySvg(c) {
   const P = c.P;
+  if (!c.steps.length) { toast('Figuren er forenklet bort'); return; }
   const ids = [c.steps[0].a, ...c.steps.map((s) => s.b)];
   const pts = ids.map((i) => P[i].map((v) => Math.round(v)).join(' ')).join(' ');
   const svg = `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ${c.fig.title}: one continuous line, ${ids.length} eggs -->\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${c.fig.w} ${c.fig.h}">\n  <polyline fill="none" stroke="#000" stroke-width="4" points="${pts}"/>\n</svg>\n`;
@@ -283,17 +401,19 @@ const loop = (now) => { ink = css('--ink'); yolk = css('--yolk'); next2 = css('-
 function ui() {
   $('vSpeed').textContent = S.speed;
   $('vSplit').textContent = S.split + (S.split === 1 ? ' strek' : ' streker');
+  $('vSimp').textContent = S.simp === 0 ? 'av' : S.simp < 16 ? 'litt' : S.simp < 36 ? 'middels' : 'mye';
   $('vGap').textContent = S.gap < 26 ? 'tett' : S.gap < 48 ? 'luftig' : 'veldig luftig';
   $('vPasses').textContent = S.passes === 1 ? 'en retning' : S.passes + ' retninger';
   $('vSpread').textContent = S.spread < 30 ? 'rolig' : S.spread < 70 ? 'middels' : 'vilt';
-  for (const k of ['speed', 'split', 'spread', 'gap', 'passes']) $(k).value = S[k];
-  for (const k of ['fade', 'ref']) { $(k).classList.toggle('on', S[k]); $(k).setAttribute('aria-pressed', S[k]); }
+  for (const k of ['speed', 'split', 'spread', 'simp', 'gap', 'passes']) $(k).value = S[k];
+  for (const k of ['fade', 'ref', 'inside']) { $(k).classList.toggle('on', S[k]); $(k).setAttribute('aria-pressed', S[k]); }
   document.body.classList.toggle('ref', S.ref);
   hot?.snapshot(() => S);
 }
-for (const k of ['speed', 'split', 'spread', 'gap', 'passes']) $(k).addEventListener('input', (e) => { S[k] = +e.target.value; ui(); rebuild(); });
+for (const k of ['speed', 'split', 'spread', 'simp', 'gap', 'passes']) $(k).addEventListener('input', (e) => { S[k] = +e.target.value; ui(); rebuild(); });
 $('fade').addEventListener('click', () => { S.fade = !S.fade; ui(); });
 $('ref').addEventListener('click', () => { S.ref = !S.ref; ui(); });
+$('inside').addEventListener('click', () => { S.inside = !S.inside; ui(); rebuild(); });
 $('reroll').addEventListener('click', () => { S.seed++; ui(); rebuild(); });
 
 const start = (d) => { Object.assign(S, d || {}); ui(); rebuild(); requestAnimationFrame(loop); };
