@@ -50,4 +50,20 @@ Samme nummer som 3a. Mangler 02 shakshuka, 03 eggesmørbrød, 04 fylte egg og 05
 
 Kontaktark: `kontaktark-kryss.png`
 
-Totalt: 50 bilder.
+
+
+## Runde 4: nye i kryss og tvers (3), mappe `kryss/`
+
+| Fil | Motiv |
+|---|---|
+| `11-timeglass-v2.png` | Timeglass, ny take |
+| `03-eggesmorbrod.png` | Eggesmørbrød |
+| `21-tre-speilegg-panne.png` | Tre speilegg i stekepanne |
+
+Kontaktark (med gammelt timeglass til sammenligning): `kontaktark-nye.png`
+
+## Droppet
+
+Flyttet til `kryss/droppet/`: 13 egg på mur, 19 hønsehus, 20 struts.
+
+Totalt: 53 bilder.
