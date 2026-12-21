@@ -328,9 +328,10 @@ stage.classList.add('ready');
 if (document.fonts) Promise.all([document.fonts.load('800 100px Sniglet'), document.fonts.load('700 100px Comfortaa')]).then(() => { fontReady(); world.invalidate(); }).catch(() => {});
 
 // ---------- Intro: the title, then a quick tour of the parts ----------
-// The title stands for 1.5 s (the 3D loads behind it) and fades out. Then the tour shows the parts one by one,
-// centered on the screen: the altitude slider runs 2500 → home, the egg pops in and steps small/medium/large,
-// the yolk joins and steps hard/jammy/soft. "Start klokka" comes 3 s after everything has landed.
+// The title stands alone for a moment (the 3D loads behind it). Then the tour shows the parts in order of
+// importance: the egg pops in under the title and steps small/medium, the yolk joins and steps soft/jammy,
+// and last the altitude fades in at the top and runs down to 0. "Start klokka" comes 3 s after everything has landed.
+// The layout itself stays the same: only the order the parts appear in.
 // A tap anywhere skips straight to the main view.
 let touring = true;
 let tourDone = false;
@@ -453,73 +454,35 @@ async function runTour() {
   document.addEventListener('click', skipTour, true);
   hideEls().forEach((el) => el && el.classList.add('thide'));
   world.setEggVisible(false);
-  setDone('smile', false); // the tour's own story; your yolk pops in at the end
-  setAlt(2500, 'input');
+  setDone('smile', false); // the tour's own story; your settings pop in at the end
+  const ALT_FROM = 1200;
+  setAlt(0, 'input'); // altitude stays out of the egg's time until it shows up
   const title = $('tourTitle');
   const mid = innerHeight / 2;
-  const rect = (el) => el.getBoundingClientRect();
-  const alt = document.querySelector('.altblock');
-  // Measure the altitude block where it really ends up: stop its glide first (the lab offset may still be easing in)
-  alt.style.transition = 'none';
-  alt.getBoundingClientRect();
-  const a = rect(alt);
-  const titleH = rect(title).height;
-  // The title is anchored by its bottom edge (it grows upward if a web font makes it taller)
-  const titleBottom = a.top - 36;
-  const titleTop = titleBottom - titleH;
+  const titleH = title.getBoundingClientRect().height;
   const placeTitle = (bottomY) => title.style.setProperty('--tt-y', bottomY + 'px');
 
-  // Park the (still hidden) altitude block at its centered spot right away, without a glide,
-  // so it never slides through the title on its way in
-  const shift1 = mid - (titleTop + a.bottom) / 2;
-  setTourAlt(shift1);
-  alt.getBoundingClientRect(); // apply now
-  alt.style.transition = '';
+  // Measure the egg where it rests, at the medium size the tour ends on (it is taller than the small one)
+  setSize('m', false, false);
+  placeSizer();
+  const p = world.poseScreen();
+  const eggTop = 2 * p.y - p.bottom;
+  // The title sits above the egg's name ("Medium egg"), which sits 30 px above the egg
+  const titleBottom = eggTop - 30 + P.txtEgg - 28;
+  // Title + egg centered together on the screen
+  const shift = mid - (titleBottom - titleH + p.bottom) / 2;
 
   // 0) The title alone, in the middle of the screen
-  placeTitle(mid - innerHeight * 0.04 + rect(title).height / 2); // optical center: a touch above the middle
+  placeTitle(mid - innerHeight * 0.04 + titleH / 2); // optical center: a touch above the middle
   endSplash();
   title.classList.add('show');
   await wait(1300);
   if (tourDone) return;
 
-  // 1) The altitude joins under the title, both centered. The slider runs from 2500 down to 0.
-  placeTitle(titleBottom + shift1);
-  await wait(700); // the title glides up first, then the altitude fades in under it
-  if (tourDone) return;
-  showEl(alt);
+  // 1) The egg first: the title glides up, the egg pops in under it. Small, then medium.
+  placeTitle(titleBottom + shift);
+  world.setTourShift(shift);
   await wait(600);
-  if (tourDone) return;
-  // The tour always shows the same story (2500 m -> 0 m, small -> medium, soft -> jammy);
-  // your own settings pop into place once everything has landed
-  const from = 2500;
-  const to = 0;
-  const t0 = performance.now();
-  await new Promise((res) => {
-    const tick = (now) => {
-      if (tourDone) return res();
-      const k = Math.min(1, (now - t0) / 1600);
-      const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; // ease in-out
-      setAlt(Math.round((from + (to - from) * e) / 50) * 50, 'input');
-      if (k < 1) requestAnimationFrame(tick); else res();
-    };
-    requestAnimationFrame(tick);
-  });
-  if (tourDone) return;
-  setAlt(to, 'change');
-  await wait(600);
-  if (tourDone) return;
-
-  // 2) The egg joins: title, altitude and egg centered together (the title glides up). Small, then your size.
-  const p = world.poseScreen();
-  const shift2 = mid - (titleTop + p.bottom) / 2;
-  // The medium egg is taller than the small one it starts as: give the altitude block room for it
-  const half = p.bottom - p.y;
-  const extra = Math.max(0, half * (sizeScale('m') / sizeScale(sizeKey) - 1)) + 10;
-  setTourAlt(shift2 - extra);
-  placeTitle(titleBottom + shift2 - extra);
-  world.setTourShift(shift2);
-  await wait(350); // the blocks move first, then the egg pops in
   if (tourDone) return;
   setSize('s', false, false);
   world.snapToPose();
@@ -530,13 +493,13 @@ async function runTour() {
   await wait(900);
   if (tourDone) return;
   setSize('m', false, false);
+  placeSizer();
   await wait(900);
   if (tourDone) return;
 
-  // 3) The yolk joins: everything in its normal place, the title glides out and fades. Soft, then your yolk.
-  setTourAlt(0);
+  // 2) The yolk: the egg glides to its normal place, the title glides out and fades. Soft, then jammy.
   world.setTourShift(0);
-  placeTitle(titleBottom - 140);
+  placeTitle(titleBottom + shift - 140);
   title.classList.remove('show');
   placeSizer();
   setDone('soft', false);
@@ -547,6 +510,28 @@ async function runTour() {
   setDone('smile', false);
   await wait(900);
   if (tourDone) return;
+
+  // 3) Last, the altitude fades in at the top and runs quickly down to 0
+  setAlt(ALT_FROM, 'input');
+  showEl(document.querySelector('.altblock'));
+  await wait(450);
+  if (tourDone) return;
+  const t0 = performance.now();
+  await new Promise((res) => {
+    const tick = (now) => {
+      if (tourDone) return res();
+      const k = Math.min(1, (now - t0) / 1000);
+      const e = k < 0.5 ? 4 * k * k * k : 1 - Math.pow(-2 * k + 2, 3) / 2; // ease in-out
+      setAlt(Math.round((ALT_FROM * (1 - e)) / 50) * 50, 'input');
+      if (k < 1) requestAnimationFrame(tick); else res();
+    };
+    requestAnimationFrame(tick);
+  });
+  if (tourDone) return;
+  setAlt(0, 'change');
+  await wait(500);
+  if (tourDone) return;
+
   // All the − + come in together, at the very end
   [sizeDown, sizeUp, $('yolkDown'), $('yolkUp')].forEach(showEl);
   await wait(400);
@@ -558,6 +543,7 @@ async function runTour() {
   setSize(S.size, false, false);
   setDone(S.done, false);
   placeSizer();
+  setTimeout(placeSizer, 700);
   showHint();
   // 4) "Start klokka" 3 s after everything has landed
   await wait(3000);
