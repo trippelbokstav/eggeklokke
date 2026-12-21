@@ -66,4 +66,6 @@ Kontaktark (med gammelt timeglass til sammenligning): `kontaktark-nye.png`
 
 Flyttet til `kryss/droppet/`: 13 egg på mur, 19 hønsehus, 20 struts.
 
-Totalt: 53 bilder.
+Pluss `11-timeglass-v3-skygge.png`: rent glass, sanden skyggelagt med krysskravering.
+
+Totalt: 54 bilder.
