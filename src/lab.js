@@ -125,7 +125,6 @@ export function createLab(P, world, diag) {
   fig.addColor(P, 'figLineColor').name('strek').onChange(repaint);
   fig.add(P, 'figLineOpacity', 0.05, 1, 0.01).name('strek synlighet').onChange(repaint);
   fig.add(P, 'figLineWidth', 0.01, 0.2, 0.005).name('strek tykkelse').onChange(repaint);
-  fig.add(P, 'figGap', 0, 4, 0.1).name('min avstand egg').onChange(repaint);
   fig.add(P, 'figGrowSec', 0, 1, 0.05).name('strek tegnes (s)').onChange(repaint);
   fig.addColor(P, 'figDoneColor').name('ferdig figur').onChange(repaint);
   fig.add(P, 'figDoneOpacity', 0.05, 1, 0.01).name('ferdig synlighet').onChange(repaint);

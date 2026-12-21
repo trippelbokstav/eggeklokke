@@ -54,7 +54,7 @@ Debug in the console: `__egg.skip(300)` jumps 300 seconds ahead while the timer 
 - **Several paths** = lift the pen between them (taken in layer/document order).
 - No transforms on groups (Object → Transform → Reset, or just draw on the artboard). Any artboard size: the figure is scaled to fit the screen.
 - Check before playing: `npm run check-figures` lists points and lines and notes points that sit close.
-- Points closer together than the big egg can tell apart (`figGap` times the pickup reach) are no eggs of their own: the line is drawn through them on the way to the next egg.
+- Every point is an egg: you roll along the lines, point by point, and the figure is drawn behind you.
 
 ### Figures made with Nano Banana and the figure lab
 
