@@ -183,6 +183,9 @@ export function createGame(world, P, hooks) {
     world.game.setDots(plan.slice(0, 2));
   }
 
+  // The number on the egg: its point number in the figure (point 5 has 4 lines behind it)
+  const label = (t, fallback) => (t.fig ? t.i + 1 : fallback);
+
   function pick(now) {
     eggs++;
     const inTime = progress(now) < 1;
@@ -194,7 +197,7 @@ export function createGame(world, P, hooks) {
     if (target.fig) connect(target);
     // The first dot becomes the next egg, and the plan moves on
     const next = plan.shift();
-    next.n = target.n + 1;
+    next.n = label(next, target.n + 1);
     target = next;
     refill(target);
     show(now);
@@ -221,7 +224,8 @@ export function createGame(world, P, hooks) {
       else if (useFigures()) { queueFig = nextFigure(prog && prog.prev); queueIdx = 0; prog = null; }
       if (useFigures()) redraw(0.06);
       refill(world.eggPos());
-      target = { ...plan.shift(), n: 1 };
+      target = plan.shift();
+      target.n = label(target, 1);
       refill(target);
       show(performance.now());
     },
