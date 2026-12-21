@@ -51,7 +51,9 @@ body.ref .stage img{opacity:.28}
 <div class="bar">
   <label>Fart <b id="vSpeed"></b><input type="range" id="speed" min="1" max="10" step="1" value="5"></label>
   <label>Bitlengde <b id="vSplit"></b><input type="range" id="split" min="1" max="12" step="1" value="4"></label>
-  <label>Hopp <b id="vSpread"></b><input type="range" id="spread" min="0" max="100" step="5" value="85"></label>
+  <label>Hopp <b id="vSpread"></b><input type="range" id="spread" min="0" max="100" step="5" value="100"></label>
+  <label>Skygge <b id="vGap"></b><input type="range" id="gap" min="14" max="70" step="2" value="44"></label>
+  <label>Kryss <b id="vPasses"></b><input type="range" id="passes" min="1" max="3" step="1" value="2"></label>
   <button type="button" id="fade" aria-pressed="false">Hopp toner ut</button>
   <button type="button" id="ref" class="on" aria-pressed="true">Forbilde</button>
   <button type="button" id="reroll">Ny rute</button>
@@ -63,7 +65,7 @@ body.ref .stage img{opacity:.28}
 <script>
 {
 const $ = (id) => document.getElementById(id);
-const S = { speed: 5, split: 4, spread: 85, fade: false, ref: true, seed: 1 };
+const S = { speed: 5, split: 4, spread: 100, gap: 44, passes: 2, fade: false, ref: true, seed: 1 };
 const hot = window.claude?.hot;
 
 // ---------- Seeded random ----------
@@ -77,9 +79,37 @@ function rng(seed) {
 // 2) Cut long trails into pieces of at most `split` edges
 // 3) Chain the pieces: from where the pen is, go to a piece far away (spread 100) or near (spread 0).
 //    The line between two pieces is a jump: drawn too, so the stroke never breaks.
-function route(fig, split, spread, seed) {
+// Shading: fill a (convex) zone with a zigzag at an angle, `gap` apart. Each turn is an egg.
+function hatch(poly, deg, gap) {
+  const a = deg * Math.PI / 180, c = Math.cos(a), s = Math.sin(a);
+  const rot = ([x, y]) => [x * c + y * s, -x * s + y * c];
+  const back = ([x, y]) => [x * c - y * s, x * s + y * c];
+  const R = poly.map(rot);
+  const ys = R.map((p) => p[1]);
+  const y0 = Math.min(...ys), y1 = Math.max(...ys);
+  const out = [];
+  let flip = false;
+  for (let y = y0 + gap / 2; y < y1; y += gap) {
+    const xs = [];
+    R.forEach((p, i) => {
+      const q = R[(i + 1) % R.length];
+      if ((p[1] - y) * (q[1] - y) < 0) xs.push(p[0] + (q[0] - p[0]) * (y - p[1]) / (q[1] - p[1]));
+    });
+    if (xs.length < 2) continue;
+    const l = Math.min(...xs), r = Math.max(...xs);
+    if (r - l < gap * 0.3) continue;
+    const pair = flip ? [[r, y], [l, y]] : [[l, y], [r, y]];
+    out.push(...pair.map(back));
+    flip = !flip;
+  }
+  return out;
+}
+const HATCH_ANGLES = [35, -35, 90];
+
+function route(fig, o) {
+  const { split, spread, seed } = o;
   const R = rng(seed * 7919 + fig.id.length);
-  const P = fig.nodes, n = P.length;
+  const P = fig.nodes.slice(), n = fig.nodes.length;
   const adj = Array.from({ length: n }, () => []);
   fig.edges.forEach(([a, b], k) => { adj[a].push([b, k]); adj[b].push([a, k]); });
   const used = new Array(fig.edges.length).fill(false);
@@ -101,6 +131,14 @@ function route(fig, split, spread, seed) {
       used[k] = true; t.push(w); v = w;
     }
     trails.push(t);
+  }
+  // Shade zones: one zigzag per pass, at a new angle each pass (two or more passes cross)
+  for (const poly of fig.shade || []) {
+    for (let k = 0; k < o.passes; k++) {
+      const pts = hatch(poly, HATCH_ANGLES[k] + (R() - 0.5) * 10, o.gap);
+      if (pts.length < 2) continue;
+      trails.push(pts.map((p) => { P.push(p); return P.length - 1; }));
+    }
   }
   const pieces = [];
   for (const t of trails) {
@@ -130,7 +168,7 @@ function route(fig, split, spread, seed) {
     take(c[j][1], c[j][2]);
   }
   // A jump onto the same corner is no line
-  return steps.filter((s) => s.a !== s.b);
+  return { steps: steps.filter((s) => s.a !== s.b), P };
 }
 
 // ---------- Cards ----------
@@ -154,13 +192,14 @@ const cards = window.FIGS.map((fig) => {
 
 function rebuild() {
   for (const c of cards) {
-    c.steps = route(c.fig, S.split, S.spread, S.seed);
+    const r = route(c.fig, S);
+    c.steps = r.steps; c.P = r.P;
     const jumps = c.steps.filter((s) => s.jump).length;
     c.meta.textContent = `${c.steps.length + 1} egg · ${c.steps.length - jumps} figurstreker · ${jumps} hopp`;
     // Time for each step grows with its length, like rolling there
     let t = 0;
     c.times = c.steps.map((s) => {
-      const P = c.fig.nodes;
+      const P = c.P;
       const d = Math.hypot(P[s.a][0] - P[s.b][0], P[s.a][1] - P[s.b][1]) / c.fig.w;
       const dur = (0.12 + Math.sqrt(d) * 0.55) * 2.2 / S.speed;
       const r = [t, t + dur]; t += dur + 0.1 / S.speed; return r;
@@ -171,7 +210,7 @@ function rebuild() {
 }
 
 function copySvg(c) {
-  const P = c.fig.nodes;
+  const P = c.P;
   const ids = [c.steps[0].a, ...c.steps.map((s) => s.b)];
   const pts = ids.map((i) => P[i].map((v) => Math.round(v)).join(' ')).join(' ');
   const svg = `<?xml version="1.0" encoding="UTF-8"?>\n<!-- ${c.fig.title}: one continuous line, ${ids.length} eggs -->\n<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 ${c.fig.w} ${c.fig.h}">\n  <polyline fill="none" stroke="#000" stroke-width="4" points="${pts}"/>\n</svg>\n`;
@@ -191,7 +230,7 @@ function draw(c, now) {
   g.clearRect(0, 0, cv.width, cv.height);
   const s = cv.width / c.fig.w;
   g.setTransform(s, 0, 0, s, 0, 0);
-  const P = c.fig.nodes;
+  const P = c.P;
   const hold = 2.4, fadeT = 1.2;
   const t = ((now - c.t0) / 1000) % (c.total + hold + fadeT);
   const done = t >= c.total;
@@ -244,13 +283,15 @@ const loop = (now) => { ink = css('--ink'); yolk = css('--yolk'); next2 = css('-
 function ui() {
   $('vSpeed').textContent = S.speed;
   $('vSplit').textContent = S.split + (S.split === 1 ? ' strek' : ' streker');
+  $('vGap').textContent = S.gap < 26 ? 'tett' : S.gap < 48 ? 'luftig' : 'veldig luftig';
+  $('vPasses').textContent = S.passes === 1 ? 'en retning' : S.passes + ' retninger';
   $('vSpread').textContent = S.spread < 30 ? 'rolig' : S.spread < 70 ? 'middels' : 'vilt';
-  for (const k of ['speed', 'split', 'spread']) $(k).value = S[k];
+  for (const k of ['speed', 'split', 'spread', 'gap', 'passes']) $(k).value = S[k];
   for (const k of ['fade', 'ref']) { $(k).classList.toggle('on', S[k]); $(k).setAttribute('aria-pressed', S[k]); }
   document.body.classList.toggle('ref', S.ref);
   hot?.snapshot(() => S);
 }
-for (const k of ['speed', 'split', 'spread']) $(k).addEventListener('input', (e) => { S[k] = +e.target.value; ui(); rebuild(); });
+for (const k of ['speed', 'split', 'spread', 'gap', 'passes']) $(k).addEventListener('input', (e) => { S[k] = +e.target.value; ui(); rebuild(); });
 $('fade').addEventListener('click', () => { S.fade = !S.fade; ui(); });
 $('ref').addEventListener('click', () => { S.ref = !S.ref; ui(); });
 $('reroll').addEventListener('click', () => { S.seed++; ui(); rebuild(); });
